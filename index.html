@@ -49,10 +49,12 @@ h1{font:800 32px/1.05 "Baloo 2",system-ui,sans-serif;margin:0 auto 0 0;letter-sp
 .stage{grid-area:stage;display:grid;place-items:center;padding:6px 16px}
 .sheet{position:relative;background:#fff;border-radius:14px;box-shadow:0 2px 0 rgba(0,0,0,.08),0 10px 30px rgba(31,42,77,.18);overflow:hidden}
 .sheet canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-#lines{pointer-events:none}
+#lines,#fx{pointer-events:none}
 .pal{grid-area:pal;display:flex;flex-direction:column}
 .tray{display:none;gap:8px;padding:4px 16px 2px;overflow-x:auto}
 .tray.on{display:flex}
+.bar{align-items:center;justify-content:center;gap:12px;padding:8px 16px 4px}
+#lestxt{font:800 21px/1 "Baloo 2",system-ui,sans-serif;margin-right:6px}
 .st{height:60px;min-width:60px;flex:none;border:0;border-radius:16px;background:var(--soft);display:grid;place-items:center;padding:0 6px}
 .st[aria-pressed=true]{background:#fff;box-shadow:0 0 0 3px var(--rail)}
 .st canvas{height:44px}
@@ -105,15 +107,16 @@ h1{font-size:26px;width:100%}
     <button class="act go" id="keep" aria-label="Bewaren"><svg class="i" viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Bewaren</span></button>
   </header>
   <main class="stage" id="stage">
-    <div class="sheet" id="sheet"><canvas id="paint"></canvas><canvas id="lines"></canvas></div>
+    <div class="sheet" id="sheet"><canvas id="paint"></canvas><canvas id="lines"></canvas><canvas id="fx"></canvas></div>
   </main>
   <footer class="pal">
+    <div class="tray bar" id="lesbar"><span id="lestxt"></span><button class="act" id="lesprev">Terug</button><button class="act go" id="lesnext">Volgende</button><button class="act no" id="lesstop">Stoppen</button></div>
     <div class="tray" id="tray" aria-label="Stempels"></div>
     <div class="crayons" id="crayons" aria-label="Kleuren"></div>
   </footer>
 </div>
 <input type="file" id="photo" accept="image/*" hidden>
-<div class="ov" id="plOv"><div class="panel"><h2>Kies een kleurplaat</h2><div class="tabs" id="plTabs"></div><div class="grid" id="plGrid"></div><div class="row"><button class="act" id="plClose">Sluiten</button></div></div></div>
+<div class="ov" id="plOv"><div class="panel"><h2>Kies een tekening</h2><div class="tabs" id="plTabs"></div><div class="grid" id="plGrid"></div><div class="row"><button class="act" id="plClose">Sluiten</button></div></div></div>
 <div class="ov" id="galOv"><div class="panel">
   <h2>Mijn tekeningen</h2>
   <div class="grid" id="galList"></div>
@@ -153,7 +156,7 @@ gallery:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" wid
 on:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
 off:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'};
 const TOOLS=[['pen','Potlood'],['glitter','Glitter'],['rainbow','Regenboog'],['spray','Spuitbus'],['eraser','Gom'],['fill','Emmer'],['stamp','Stempel'],['mirror','Spiegel'],['plate','Kleurplaat'],['camera','Camera'],['photo','Foto'],['gallery','Galerij']];
-const st={tool:'pen',color:COLORS[0],size:1,stamp:'ster',plate:null,hue:0,galId:null,mirror:0,glit:false};
+const st={tool:'pen',color:COLORS[0],size:1,stamp:'ster',plate:null,hue:0,galId:null,mirror:0,glit:false,mode:'plate',lesId:null,lesStep:0,dotId:null,dotNext:0,party:false};
 
 /* ---------- sound ---------- */
 let ac=null,muted=false,noiseBuf=null,scr=null;
@@ -166,6 +169,7 @@ name:()=>[523,659,784,1047].forEach((f,i)=>tone(f,f,.18,'triangle',.12,i*.08)),
 fill:()=>tone(200,900,.28,'sine',.25),
 undo:()=>tone(520,300,.09,'triangle',.12),
 keep:()=>[523,659,784,1047,1319].forEach((f,i)=>tone(f,f,.25,'sine',.13,i*.07)),
+cheer:()=>{[523,659,784,1047,1319,1047,1319,1568].forEach((f,i)=>tone(f,f,.32,'triangle',.12,i*.09));[131,196,262].forEach((f,i)=>tone(f,f,.5,'sine',.08,i*.09))},
 ping:()=>{const n=[1568,1760,2093,2349,2637][Math.floor(Math.random()*5)];tone(n,n,.22,'sine',.05)}};
 const scratchStart=tool=>{if(muted||!audio())return;if(!noiseBuf){noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
   const s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=noiseBuf;s.loop=true;f.type='bandpass';f.frequency.value=tool==='eraser'?900:tool==='glitter'?5200:tool==='spray'?4200:2600;f.Q.value=.9;g.gain.value=0;s.connect(f).connect(g).connect(ac.destination);s.start();scr={s,g}};
@@ -674,7 +678,68 @@ raket:['Raket',c=>{for(const [x,y,r] of [[228,206,52],[1172,246,58],[1128,748,42
   Bf(c,[[648,686],[620,790],[672,760],[700,884],[728,760],[780,790],[752,686]],.7);
   Cf(c,250,520,72);Ef(c,250,520,128,32,-.3)}]
 };
-const CATS=[['Sinterklaas',['sint','piet','paard','boot','schoen','mijter','pepernoten','letter','lekkers','boek','brief','pakjes','dak']],['Kerstmis',['kerstboom','kerstman','rendier','sneeuwpop','engel','kerstsok','kerstkrans','kerstbal','klokken','slee','peperkoekman','kaars','pinguin','snoepstok','ijsbeer']],['Namen',['nalice','nmaurice','nlea','njuliette','nmanon','nnora','nleonie']],['Prinsessen en feeën',['prinses','fee','kasteel']],['Dieren',['vis','kat','konijn','hond','vlinder']],['Andere',['huis','bloem','auto','raket']]];
+const CATS=[['Sinterklaas',['sint','piet','paard','boot','schoen','mijter','pepernoten','letter','lekkers','boek','brief','pakjes','dak']],['Kerstmis',['kerstboom','kerstman','rendier','sneeuwpop','engel','kerstsok','kerstkrans','kerstbal','klokken','slee','peperkoekman','kaars','pinguin','snoepstok','ijsbeer']],['Namen',['nalice','nmaurice','nlea','njuliette','nmanon','nnora','nleonie']],['Maak af!',['hvlinder','hhart','hbloem','hster','hkerstboom','hsneeuwpop','hraket','hhuis']],['Tekenles',['lkat','lvis','lhuis','lbloem','lraket']],['Puntjes',['pster','phuis','pvis','pboot','pkat','praket']],['Prinsessen en feeën',['prinses','fee','kasteel']],['Dieren',['vis','kat','konijn','hond','vlinder']],['Andere',['huis','bloem','auto','raket']]];
+/* Halve tekening: alleen de linkerhelft, met een lichte stippellijn in het midden.
+   De lijn is expres lichtgrijs, zodat de emmer er doorheen kan vullen. */
+const halfOf=fn=>c=>{c.save();c.beginPath();c.rect(0,0,700,H);c.clip();fn(c);c.restore();
+  c.save();c.strokeStyle='#b4b4b4';c.lineWidth=6;c.setLineDash([26,24]);
+  c.beginPath();c.moveTo(700,56);c.lineTo(700,924);c.stroke();c.restore()};
+PLATES.hhart=['Hart',halfOf(c=>{heartS(c,700,470,300);heartS(c,250,250,70);heartS(c,1150,250,70);heartS(c,240,800,56);heartS(c,1160,800,56)})];
+PLATES.hster=['Ster',halfOf(c=>{starB(c,700,470,320);starB(c,210,220,66);starB(c,1190,220,66);starB(c,200,790,52);starB(c,1200,790,52)})];
+for(const [id,src] of [['hvlinder','vlinder'],['hbloem','bloem'],['hkerstboom','kerstboom'],['hsneeuwpop','sneeuwpop'],['hraket','raket'],['hhuis','huis']])
+  PLATES[id]=[PLATES[src][0],halfOf(PLATES[src][1])];
+
+/* ---------- tekenles: elke stap tekent er iets bij, lichtjes, om over te trekken ---------- */
+const LESSONS={
+lkat:['Kat',[
+  c=>C(c,700,420,210),
+  c=>{P(c,[[556,282],[566,138],[664,232]],false);P(c,[[844,282],[834,138],[736,232]],false)},
+  c=>{C(c,628,398,42);C(c,772,398,42);dot(c,636,404,18);dot(c,764,404,18)},
+  c=>{P(c,[[672,492],[728,492],[700,520]]);Q(c,700,520,690,558,654,550);Q(c,700,520,710,558,746,550)},
+  c=>{L(c,552,478,420,452);L(c,552,502,416,516);L(c,848,478,980,452);L(c,848,502,984,516)},
+  c=>B(c,[[700,636],[908,700],[940,864],[876,944],[524,944],[460,864],[492,700]],1),
+  c=>B(c,ring(958,688,156,108,.52*Math.PI,-.08*Math.PI,12),.6)]],
+lvis:['Vis',[
+  c=>E(c,660,490,330,206),
+  c=>B(c,[[970,490],[1168,318],[1214,490],[1168,662]],.7),
+  c=>{C(c,466,436,42);dot(c,474,442,18)},
+  c=>Q(c,344,544,392,586,444,556),
+  c=>{B(c,[[700,300],[560,286],[648,180],[776,290]],.8);B(c,[[700,690],[610,706],[658,790],[766,700]],.8)},
+  c=>{C(c,240,254,30);C(c,176,166,20);C(c,266,104,16)}]],
+lhuis:['Huis',[
+  c=>R(c,452,428,496,404,26),
+  c=>B(c,[[700,170],[1016,440],[384,440]],.3),
+  c=>{R(c,626,634,148,198,26);C(c,744,738,11)},
+  c=>{for(const x of [502,788]){R(c,x,502,110,100,22);L(c,x+55,502,x+55,602);L(c,x,552,x+110,552)}},
+  c=>{R(c,816,196,64,142,16);R(c,804,178,88,34,14)},
+  c=>{C(c,1194,168,66);for(let i=0;i<8;i++){const a=i*TAU/8;L(c,1194+86*Math.cos(a),168+86*Math.sin(a),1194+124*Math.cos(a),168+124*Math.sin(a))}}]],
+lbloem:['Bloem',[
+  c=>C(c,700,380,92),
+  c=>{for(let i=0;i<8;i++){const a=i*TAU/8;E(c,700+152*Math.cos(a),380+152*Math.sin(a),92,56,a)}},
+  c=>B(c,[[676,468],[724,468],[716,846],[684,846]],.5),
+  c=>{E(c,600,610,78,34,-.42);E(c,800,676,78,34,.42)},
+  c=>{B(c,[[548,838],[852,838],[806,966],[594,966]],.35);R(c,528,802,344,52,22)},
+  c=>{C(c,664,362,22);C(c,736,362,22);smile(c,700,414,26,20)}]],
+lraket:['Raket',[
+  c=>B(c,[[700,150],[790,320],[800,620],[700,672],[600,620],[610,320]],.8),
+  c=>{C(c,700,350,76);C(c,700,350,50)},
+  c=>{B(c,[[610,540],[496,748],[608,700]],.5);B(c,[[790,540],[904,748],[792,700]],.5)},
+  c=>{L(c,620,470,780,470);L(c,626,530,774,530)},
+  c=>B(c,[[650,680],[622,784],[674,754],[700,878],[726,754],[778,784],[750,680]],.7),
+  c=>{for(const [x,y,r] of [[228,206,52],[1172,246,58],[1128,748,42],[318,796,46]])starB(c,x,y,r)}]]};
+for(const k of Object.keys(LESSONS))PLATES[k]=[LESSONS[k][0],c=>{for(const st of LESSONS[k][1])st(c)}];
+
+/* ---------- puntjes verbinden ---------- */
+const DOTS={
+pster:['Ster',{close:true,pts:(()=>{const p=[];for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,q=i%2?150:360;p.push([Math.round(700+q*Math.cos(a)),Math.round(480+q*Math.sin(a))])}return p})()}],
+phuis:['Huis',{close:true,pts:[[340,500],[700,210],[1060,500],[1060,840],[840,840],[840,620],[700,620],[560,620],[560,840],[340,840]]}],
+pvis:['Vis',{close:true,pts:[[300,480],[430,330],[600,280],[790,300],[910,390],[1010,300],[1100,480],[1010,660],[910,570],[790,660],[600,680],[430,630]]}],
+pboot:['Boot',{close:true,pts:[[220,700],[1180,700],[1060,860],[340,860],[340,700],[520,700],[520,480],[460,480],[460,400],[760,400],[760,300],[860,300],[860,480],[880,700]]}],
+pkat:['Kat',{close:true,pts:[[560,300],[566,150],[664,240],[736,240],[834,150],[840,300],[900,420],[880,560],[820,640],[860,760],[820,880],[700,920],[580,880],[540,760],[580,640],[520,560],[500,420]]}],
+praket:['Raket',{close:true,pts:[[700,140],[790,330],[790,540],[900,760],[792,712],[760,690],[730,860],[670,860],[640,690],[608,712],[500,760],[610,540],[610,330]]}]};
+for(const k of Object.keys(DOTS))PLATES[k]=[DOTS[k][0],c=>{const d=DOTS[k][1];
+  c.save();c.lineWidth=7;d.pts.forEach(([x,y],i)=>{C(c,x,y,16);const n=d.pts[(i+1)%d.pts.length];
+    if(i<d.pts.length-1||d.close){c.save();c.setLineDash([12,16]);L(c,x,y,n[0],n[1]);c.restore()}});c.restore()}];
 const plateCache={};
 const plateCanvas=id=>{if(plateCache[id])return plateCache[id];const cv=document.createElement('canvas');cv.width=W;cv.height=H;const c=cv.getContext('2d',{willReadFrequently:true});
   c.fillStyle='#fff';c.fillRect(0,0,W,H);c.lineWidth=7;c.lineJoin=c.lineCap='round';c.strokeStyle=c.fillStyle='#1d1d1f';PLATES[id][1](c);
@@ -702,7 +767,20 @@ const MIR=[[[1,1]],[[1,1],[-1,1]],[[1,1],[-1,1],[1,-1],[-1,-1]]];
 const mset=()=>MIR[st.mirror];
 const mxy=(s,p)=>[s[0]<0?W-p[0]:p[0],s[1]<0?H-p[1]:p[1]];
 const blank=()=>{pc.fillStyle='#fff';pc.fillRect(0,0,W,H)};
-const renderLines=()=>{lc.clearRect(0,0,W,H);if(st.plate&&PLATES[st.plate])lc.drawImage(plateCanvas(st.plate),0,0);
+const renderLines=()=>{lc.clearRect(0,0,W,H);
+  if(st.mode==='les'&&LESSONS[st.lesId]){const SS=LESSONS[st.lesId][1];
+    lc.save();lc.lineWidth=10;lc.lineJoin=lc.lineCap='round';
+    for(let i=0;i<=st.lesStep&&i<SS.length;i++){lc.strokeStyle=lc.fillStyle=i===st.lesStep?'rgba(230,57,70,.62)':'rgba(31,60,136,.3)';SS[i](lc)}
+    lc.restore();return}
+  if(st.mode==='dots'&&DOTS[st.dotId]){const PP=DOTS[st.dotId][1].pts;let cx=0,cy=0;
+    for(const q of PP){cx+=q[0];cy+=q[1]}cx/=PP.length;cy/=PP.length;
+    lc.save();lc.lineWidth=7;lc.font='800 56px "Baloo 2",system-ui,sans-serif';lc.textAlign='center';lc.textBaseline='middle';
+    PP.forEach((q,i)=>{const cur=i===st.dotNext,was=i<st.dotNext;
+      lc.strokeStyle=lc.fillStyle=cur?'rgba(230,57,70,.9)':was?'rgba(31,60,136,.22)':'rgba(31,60,136,.55)';
+      lc.beginPath();lc.arc(q[0],q[1],cur?30:18,0,TAU);lc.stroke();
+      const dx=q[0]-cx,dy=q[1]-cy,m=Math.hypot(dx,dy)||1;lc.fillText(String(i+1),q[0]+dx/m*58,q[1]+dy/m*58)});
+    lc.restore();return}
+  if(st.plate&&PLATES[st.plate])lc.drawImage(plateCanvas(st.plate),0,0);
   if(st.mirror){lc.save();lc.strokeStyle='rgba(31,60,136,.26)';lc.lineWidth=4;lc.setLineDash([20,20]);
     lc.beginPath();lc.moveTo(W/2,0);lc.lineTo(W/2,H);if(st.mirror===2){lc.moveTo(0,H/2);lc.lineTo(W,H/2)}lc.stroke();lc.restore()}};
 const undoStack=[];
@@ -743,6 +821,46 @@ const fill=(x0,y0,hex,glit)=>{
   if(mask&&nf)sparkleFill(mask,bx0,by0,bx1,by1,nf,hex);
   persist();return true};
 
+/* ---------- feest: confetti als de tekening af is ---------- */
+const fx=$('#fx'),fc=fx.getContext('2d');fx.width=W;fx.height=H;
+let fxT=null;
+const confetti=()=>{const cols=['#e63946','#ff8c1a','#ffd23f','#8bd346','#4cc9f0','#8e44ad','#ff7eb6'],bits=[];
+  for(let i=0;i<150;i++)bits.push({x:Math.random()*W,y:-40-Math.random()*500,w:14+Math.random()*18,h:8+Math.random()*12,
+    vy:3+Math.random()*5,vx:(Math.random()-.5)*2.6,a:Math.random()*TAU,va:(Math.random()-.5)*.3,c:cols[(Math.random()*cols.length)|0]});
+  const t0=performance.now();
+  const step=()=>{const el=performance.now()-t0;fc.clearRect(0,0,W,H);let alive=0;
+    for(const b of bits){b.x+=b.vx;b.y+=b.vy;b.a+=b.va;b.vy+=.06;
+      if(b.y<H+60){alive++;fc.save();fc.translate(b.x,b.y);fc.rotate(b.a);fc.fillStyle=b.c;
+        fc.globalAlpha=el>3200?Math.max(0,1-(el-3200)/800):1;fc.fillRect(-b.w/2,-b.h/2,b.w,b.h);fc.restore()}}
+    if(alive&&el<4200)fxT=requestAnimationFrame(step);else{fc.clearRect(0,0,W,H);fxT=null}};
+  if(fxT)cancelAnimationFrame(fxT);fxT=requestAnimationFrame(step)};
+const party=m=>{confetti();SND.cheer();toast(m)};
+let doneT=0;
+const checkDone=()=>{if(st.party||!st.plate||st.mode!=='plate')return;
+  const now=performance.now();if(now-doneT<900)return;doneT=now;
+  const d=pc.getImageData(0,0,W,H).data;let n=0,tot=0;
+  for(let y=0;y<H;y+=6)for(let x=0;x<W;x+=6){const k=(y*W+x)*4;tot++;if(d[k]<244||d[k+1]<244||d[k+2]<244)n++}
+  if(n/tot>=.62){st.party=true;party('Hoera! Je tekening is klaar!')}};
+
+/* ---------- tekenles en puntjes: balk onderaan ---------- */
+const lesbar=$('#lesbar'),lestxt=$('#lestxt');
+const showBar=()=>{lesbar.classList.toggle('on',st.mode!=='plate');
+  if(st.mode==='les'&&LESSONS[st.lesId]){const n=LESSONS[st.lesId][1].length;
+    lestxt.textContent='Stap '+(st.lesStep+1)+' van '+n;
+    $('#lesprev').hidden=false;$('#lesnext').hidden=false;$('#lesnext').textContent=st.lesStep+1>=n?'Klaar!':'Volgende';}
+  else if(st.mode==='dots'){lestxt.textContent='Zoek nummer '+(st.dotNext+1);$('#lesprev').hidden=true;$('#lesnext').hidden=true}};
+const stopMode=()=>{st.mode='plate';st.lesId=null;st.dotId=null;renderLines();showBar()};
+const startLesson=id=>{stopMode();newSheet();st.plate=null;st.mode='les';st.lesId=id;st.lesStep=0;
+  if(st.tool==='fill'||st.tool==='stamp')setTool('pen');
+  renderLines();showBar();persist();SND.pop();toast('Trek de rode lijn over. Tik dan op Volgende.')};
+const startDots=id=>{stopMode();newSheet();st.plate=null;st.mode='dots';st.dotId=id;st.dotNext=0;
+  renderLines();showBar();persist();SND.pop();toast('Tik op nummer 1 om te beginnen.')};
+$('#lesstop').onclick=()=>{stopMode();SND.undo()};
+$('#lesprev').onclick=()=>{if(st.mode==='les'&&st.lesStep>0){st.lesStep--;renderLines();showBar();SND.undo()}};
+$('#lesnext').onclick=()=>{if(st.mode!=='les')return;const n=LESSONS[st.lesId][1].length;
+  if(st.lesStep+1>=n){stopMode();party('Mooi gedaan! Nu mag je kleuren.')}
+  else{st.lesStep++;renderLines();showBar();SND.pop()}};
+
 /* ---------- pointer drawing ---------- */
 let active=null,last=null,mid=null,lastT=0,lastPing=0;
 const pos=e=>{const r=paint.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]};
@@ -763,8 +881,19 @@ const seg=(a,b,cpt)=>{pc.strokeStyle=color();pc.lineWidth=width();pc.lineCap=pc.
   for(const s of mset()){const A=mxy(s,a),Bp=mxy(s,b),Cp=mxy(s,cpt);pc.beginPath();pc.moveTo(A[0],A[1]);pc.quadraticCurveTo(Cp[0],Cp[1],Bp[0],Bp[1]);pc.stroke();if(st.tool==='glitter')sparkle(A,Bp)}};
 paint.addEventListener('pointerdown',e=>{
   if(active!==null)return;audio();const pt=pos(e);
+  if(st.mode==='dots'){const d=DOTS[st.dotId][1],PP=d.pts,p=PP[st.dotNext];if(!p)return;
+    if(Math.hypot(pt[0]-p[0],pt[1]-p[1])<88){
+      if(st.dotNext===0)snap();
+      pc.strokeStyle=st.color==='#ffffff'?'#1d1d1f':st.color;pc.lineWidth=Math.max(12,SIZES[st.size]);pc.lineCap=pc.lineJoin='round';
+      if(st.dotNext>0){const q=PP[st.dotNext-1];pc.beginPath();pc.moveTo(q[0],q[1]);pc.lineTo(p[0],p[1]);pc.stroke()}
+      st.dotNext++;SND.pop();
+      if(st.dotNext>=PP.length){if(d.close){const a=PP[PP.length-1],b=PP[0];pc.beginPath();pc.moveTo(a[0],a[1]);pc.lineTo(b[0],b[1]);pc.stroke()}
+        stopMode();party('Gelukt! Nu mag je kleuren.')}
+      else{renderLines();showBar()}
+      persist()}
+    return}
   if(st.tool==='fill'){snap();let any=false;for(const s of mset()){const q=mxy(s,pt);if(fill(q[0],q[1],st.color,st.glit))any=true}
-    if(any){SND.fill();if(st.glit)for(let i=0;i<4;i++)setTimeout(SND.ping,90+i*95)}else undoStack.pop();return}
+    if(any){SND.fill();if(st.glit)for(let i=0;i<4;i++)setTimeout(SND.ping,90+i*95);checkDone()}else undoStack.pop();return}
   if(st.tool==='stamp'){snap();for(const s of mset()){const q=mxy(s,pt);stampAt(pc,st.stamp,q[0],q[1],STAMP_R[st.size],st.color)}NAMES[st.stamp]?SND.name():SND.pop();persist();return}
   if(st.tool==='spray'){snap();active=e.pointerId;paint.setPointerCapture(e.pointerId);last=pt;
     spray(pt);sprayT=setInterval(()=>spray(last),45);scratchStart('spray');scratchSpeed(16);return}
@@ -781,7 +910,7 @@ paint.addEventListener('pointermove',e=>{
   if(st.tool==='glitter'&&now-lastPing>110&&dist>2){SND.ping();lastPing=now}});
 const end=e=>{if(e.pointerId!==active)return;
   if(st.tool==='spray'){clearInterval(sprayT);sprayT=null;active=null;scratchStop();persist();return}
-  seg(mid,last,last);active=null;scratchStop();persist()};
+  seg(mid,last,last);active=null;scratchStop();persist();checkDone()};
 paint.addEventListener('pointerup',end);paint.addEventListener('pointercancel',end);
 
 /* ---------- interface ---------- */
@@ -809,7 +938,7 @@ rail.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setToo
 crayons.addEventListener('click',e=>{const b=e.target.closest('button');if(b)setColor(b.dataset.c)});
 sizes.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.size=+b.dataset.s;setPressed(sizes,'s',st.size)});
 tray.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.stamp=b.dataset.k;setPressed(tray,'k',st.stamp)});
-const newSheet=()=>{snap();blank();st.galId=null};
+const newSheet=()=>{snap();blank();st.galId=null;st.party=false};
 
 /* ---------- colouring-page picker ---------- */
 const plOv=$('#plOv'),plGrid=$('#plGrid'),plTabs=$('#plTabs');let cat=0;
@@ -819,7 +948,11 @@ const showCat=i=>{cat=i;setPressed(plTabs,'i',i);plGrid.innerHTML=[['','Leeg bla
   plGrid.querySelectorAll('.pl').forEach(b=>thumb(b.querySelector('canvas'),b.dataset.p))};
 const openPlates=()=>{const found=CATS.findIndex(c=>c[1].includes(st.plate));showCat(found<0?cat:found);plOv.classList.add('on')};
 plTabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)showCat(+b.dataset.i)});
-plGrid.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;newSheet();st.plate=b.dataset.p||null;renderLines();persist();plOv.classList.remove('on');SND.pop();if(st.plate&&st.tool==='pen')setTool('fill')});
+plGrid.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.p;
+  plOv.classList.remove('on');
+  if(LESSONS[id]){startLesson(id);return}
+  if(DOTS[id]){startDots(id);return}
+  stopMode();newSheet();st.plate=id||null;renderLines();persist();SND.pop();if(st.plate&&st.tool==='pen')setTool('fill')});
 $('#plClose').onclick=()=>plOv.classList.remove('on');
 
 /* ---------- camera in de app ---------- */
