@@ -1,6 +1,6 @@
 /* Bewaart een kopie van de app op de tablet, zodat hij ook zonder internet werkt.
    Bij een nieuwe versie: het versienummer hieronder ophogen. */
-const V = 'tekenboek-v7';
+const V = 'tekenboek-v8';
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
 
 self.addEventListener('install', e => {
