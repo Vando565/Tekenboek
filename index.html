@@ -1272,7 +1272,11 @@ try{const m=localStorage.getItem('tb-mir');if(m)st.mirror=Math.max(0,Math.min(2,
 if(st.mirror===2)rail.querySelector('[data-t="mirror"] svg').innerHTML=ICON.mirror4;
 showFillIco();
 renderLines();setColor(st.color);setTool('pen');fit();openHome();
-if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+if('serviceWorker' in navigator&&location.protocol.indexOf('http')===0)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').then(reg=>{
+  /* Ook kijken of er een nieuwe versie is als de app uit de achtergrond terugkomt. */
+  let vorige=0;const kijk=()=>{const nu=Date.now();if(!document.hidden&&nu-vorige>60000){vorige=nu;reg.update().catch(()=>{})}};
+  addEventListener('visibilitychange',kijk);addEventListener('focus',kijk);
+}).catch(()=>{}));
 if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{drawTray();for(const k of Object.keys(plateCache))delete plateCache[k];renderLines();if(plOv.classList.contains('on'))showCat(cat)});
 }
 </script>
